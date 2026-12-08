@@ -51,14 +51,20 @@ export default {
     const range = request.headers.get('Range');
     if (range) headers.set('Range', range);
 
+    // Cloudflare Workers may not fetch bare IP addresses (many http:// IPTV streams use them).
+    // sslip.io is a public DNS name that resolves "1-2-3-4.sslip.io" to 1.2.3.4, so we go through that.
+    const fetchUrl = new URL(targetUrl.toString());
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(fetchUrl.hostname)) fetchUrl.hostname = fetchUrl.hostname.replace(/\./g, '-') + '.sslip.io';
+
     let upstream;
     try {
-      upstream = await fetch(targetUrl.toString(), { method: request.method, headers, redirect: 'follow' });
+      upstream = await fetch(fetchUrl.toString(), { method: request.method, headers, redirect: 'follow' });
     } catch (e) {
       return new Response('Upstream fetch failed: ' + e.message, { status: 502, headers: cors });
     }
 
-    const finalUrl = upstream.url || targetUrl.toString();
+    let finalUrl = upstream.url || fetchUrl.toString();
+    finalUrl = finalUrl.replace(/\/\/(\d{1,3}(?:-\d{1,3}){3})\.sslip\.io/, (_, ip) => '//' + ip.replace(/-/g, '.'));
     const type = upstream.headers.get('Content-Type') || '';
     const looksLikePlaylist = /mpegurl/i.test(type) || /\.m3u8?($|\?)/i.test(new URL(finalUrl).pathname + new URL(finalUrl).search);
 
