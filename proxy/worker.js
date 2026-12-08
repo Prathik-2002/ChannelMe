@@ -36,13 +36,13 @@ export default {
     const self = new URL(request.url);
     const target = self.searchParams.get('url');
     if (!target) return new Response('ChannelMe proxy is running.', { status: 200, headers: { ...cors, 'Content-Type': 'text/plain' } });
-    if (!originOk) return new Response('Origin not allowed', { status: 403, headers: cors });
-    if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: cors });
+    if (!originOk) return new Response('ChannelMe proxy: ' + 'Origin not allowed', { status: 452, headers: cors });
+    if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('ChannelMe proxy: ' + 'Method not allowed', { status: 405, headers: cors });
 
     let targetUrl;
-    try { targetUrl = new URL(target); } catch { return new Response('Bad url', { status: 400, headers: cors }); }
-    if (targetUrl.protocol !== 'http:' && targetUrl.protocol !== 'https:') return new Response('Only http and https', { status: 400, headers: cors });
-    if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.|\[?::1)/.test(targetUrl.hostname)) return new Response('Private address', { status: 400, headers: cors });
+    try { targetUrl = new URL(target); } catch { return new Response('ChannelMe proxy: ' + 'Bad url', { status: 453, headers: cors }); }
+    if (targetUrl.protocol !== 'http:' && targetUrl.protocol !== 'https:') return new Response('ChannelMe proxy: ' + 'Only http and https', { status: 453, headers: cors });
+    if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.|\[?::1)/.test(targetUrl.hostname)) return new Response('ChannelMe proxy: ' + 'Private address', { status: 454, headers: cors });
 
     const ref = self.searchParams.get('ref') || '';
     const ua = self.searchParams.get('ua') || DEFAULT_UA;
@@ -60,7 +60,7 @@ export default {
     try {
       upstream = await fetch(fetchUrl.toString(), { method: request.method, headers, redirect: 'follow' });
     } catch (e) {
-      return new Response('Upstream fetch failed: ' + e.message, { status: 502, headers: cors });
+      return new Response('ChannelMe proxy: ' + 'Upstream fetch failed: ' + e.message, { status: 502, headers: cors });
     }
 
     let finalUrl = upstream.url || fetchUrl.toString();

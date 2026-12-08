@@ -360,6 +360,8 @@
   function explain(d, c, viaProxy) {
     const details = String(d.details || '');
     const code = d.response && d.response.code;
+    if (viaProxy && code >= 452 && code <= 454) return { 452: 'The proxy refused this website (origin not allowed).', 453: 'The proxy could not read this stream address.', 454: 'The stream points to a private network address, so the proxy will not fetch it.' }[code];
+    if (viaProxy && code >= 400 && code < 500 && code !== 403) return 'The TV server rejected the request (HTTP ' + code + '). The stream link has probably expired, changed, or only works in certain apps. Try “Copy URL for VLC”.';
     if (viaProxy && (!code || code >= 500)) return 'Even through the proxy the server did not answer' + (code ? ' (HTTP ' + code + ')' : '') + '. The stream is probably offline.';
     if (details.includes('manifestLoad') && (!code || code === 0)) {
       if (!proxyBase()) return 'The server refused the request from a web page (no CORS permission), or it is offline. Set up the free stream proxy (Settings → Stream proxy) to play channels like this, or use “Copy URL for VLC”.';
