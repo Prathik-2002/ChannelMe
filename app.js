@@ -11,7 +11,7 @@
   const AUTO_SKIP_SECONDS = 4;        // countdown before skipping a dead stream while zapping
   // Your Cloudflare Worker proxy (see proxy/README.md). Set it here to use it on every device,
   // or paste it in the player under Settings → Stream proxy.
-  const DEFAULT_PROXY = '';
+  const DEFAULT_PROXY = 'https://channelme-proxy.acharyaprathik4.workers.dev';
 
   const $ = (id) => document.getElementById(id);
   const el = {
