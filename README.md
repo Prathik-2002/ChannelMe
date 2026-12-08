@@ -42,7 +42,9 @@ Many streams in the playlist will not play in any browser, and this is not somet
 - **CORS**: many servers do not allow web pages to read their streams.
 - **Geo-blocking** and streams that need special headers (referrer / user agent) only desktop players can send.
 
-For those, use *Copy URL for VLC* or *Download .m3u* in the player.
+For the first two and for header-protected streams, deploy the free [stream proxy](proxy/README.md)
+(a Cloudflare Worker); the player then retries blocked channels through it automatically.
+Otherwise use *Copy URL for VLC* or *Download .m3u* in the player.
 
 ## Run locally
 

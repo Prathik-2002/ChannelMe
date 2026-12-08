@@ -9,6 +9,9 @@
   const ZAP_DEBOUNCE_MS = 220;        // wait while the user is holding ↑/↓ before loading
   const NUM_ENTRY_MS = 1600;          // wait for more digits before jumping
   const AUTO_SKIP_SECONDS = 4;        // countdown before skipping a dead stream while zapping
+  // Your Cloudflare Worker proxy (see proxy/README.md). Set it here to use it on every device,
+  // or paste it in the player under Settings → Stream proxy.
+  const DEFAULT_PROXY = '';
 
   const $ = (id) => document.getElementById(id);
   const el = {
@@ -34,8 +37,14 @@
   let recents = store.get('recents', []);
   const bad = new Set(JSON.parse(sessionStorage.getItem('cm.bad') || '[]'));
   const saveBad = () => sessionStorage.setItem('cm.bad', JSON.stringify([...bad]));
-  const prefs = Object.assign({ volume: 1, muted: false, aspect: 'fit', audioLang: '', hideBad: true }, store.get('prefs', {}));
+  const prefs = Object.assign({ volume: 1, muted: false, aspect: 'fit', audioLang: '', hideBad: true, proxy: '' }, store.get('prefs', {}));
   const savePrefs = () => store.set('prefs', prefs);
+  // ?proxy=https://… in the address sets the proxy once, then is removed from the address bar.
+  const qp = new URLSearchParams(location.search);
+  if (qp.has('proxy')) { prefs.proxy = qp.get('proxy').trim(); savePrefs(); qp.delete('proxy'); history.replaceState(null, '', location.pathname + (qp.toString() ? '?' + qp : '') + location.hash); }
+  const proxyBase = () => (prefs.proxy || DEFAULT_PROXY).replace(/\/+$/, '');
+  const needsProxy = new Set(store.get('needsProxy', []));
+  const saveNeedsProxy = () => store.set('needsProxy', [...needsProxy].slice(-3000));
 
   /* ---------------- Data ---------------- */
   let channels = [];       // all parsed channels, playlist order
@@ -62,7 +71,9 @@
         const comma = rest.indexOf(',');
         cur.title = (comma >= 0 ? rest.slice(comma + 1) : rest).trim();
       } else if (line.startsWith('#EXTVLCOPT') && cur) {
-        // Browsers cannot set referrer / user agent headers; remember so we can explain failures.
+        // Browsers cannot set referrer / user agent headers; the proxy sends them for us.
+        const m = line.match(/^#EXTVLCOPT:http-(referrer|user-agent)=(.*)$/i);
+        if (m) cur[m[1].toLowerCase() === 'referrer' ? 'referrer' : 'userAgent'] = m[2].trim();
         cur.needsHeaders = true;
       } else if (!line.startsWith('#') && cur) {
         cur.url = line;
@@ -92,13 +103,21 @@
         quality, tags,
         url: c.url,
         http: c.url.startsWith('http:'),
-        needsHeaders: !!c.needsHeaders,
+        needsHeaders: !!(c.needsHeaders || c.attrs['http-referrer'] || c.attrs['http-user-agent']),
+        referrer: c.referrer || c.attrs['http-referrer'] || '',
+        userAgent: c.userAgent || c.attrs['http-user-agent'] || '',
         search: '',
       };
     });
   }
 
-  function blocked(c) { return (pageIsHttps && c.http) || bad.has(c.key); }
+  function blocked(c) { return (pageIsHttps && c.http && !proxyBase()) || bad.has(c.key); }
+  function proxied(c) {
+    let u = proxyBase() + '/?url=' + encodeURIComponent(c.url);
+    if (c.referrer) u += '&ref=' + encodeURIComponent(c.referrer);
+    if (c.userAgent) u += '&ua=' + encodeURIComponent(c.userAgent);
+    return u;
+  }
 
   async function loadPlaylist() {
     try {
@@ -176,7 +195,7 @@
       (!terms.length || terms.every(t => c.search.includes(t)))
     );
     const total = channels.length;
-    const http = pageIsHttps ? channels.filter(c => c.http).length : 0;
+    const http = pageIsHttps && !proxyBase() ? channels.filter(c => c.http).length : 0;
     el.count.textContent = `${view.length.toLocaleString()} of ${total.toLocaleString()} channels` + (hide && http ? ` · ${http} http hidden` : '');
     el.listEmpty.hidden = view.length > 0;
     el.listSpacer.style.height = view.length * rowH() + 'px';
@@ -279,7 +298,7 @@
     else load(c);
   }
 
-  function load(c) {
+  function load(c, viaProxy) {
     const token = ++playToken;
     clearTimeout(startTimer); clearTimeout(skipTimer);
     destroyHls();
@@ -288,8 +307,10 @@
     el.video.removeAttribute('src');
     resetTracksUi();
 
-    if (pageIsHttps && c.http) {
-      return fail(c, token, 'Blocked by the browser', 'This channel only has an insecure http:// stream, and browsers block those on secure (https) pages. Use “Copy URL for VLC” to play it in a desktop player.');
+    const useProxy = !!proxyBase() && (viaProxy || needsProxy.has(c.key) || (pageIsHttps && c.http) || c.needsHeaders);
+    const src = useProxy ? proxied(c) : c.url;
+    if (pageIsHttps && c.http && !useProxy) {
+      return fail(c, token, 'Blocked by the browser', 'This channel only has an insecure http:// stream, and browsers block those on secure (https) pages. Set up the stream proxy (Settings → Stream proxy) to play it here, or use “Copy URL for VLC”.');
     }
 
     startTimer = setTimeout(() => fail(c, token, 'Stream did not start', 'No video arrived within ' + START_TIMEOUT_MS / 1000 + ' seconds. The stream may be offline or overloaded.'), START_TIMEOUT_MS);
@@ -307,12 +328,18 @@
       hls.on(Hls.Events.ERROR, (_, d) => {
         if (token !== playToken || !d.fatal) return;
         if (d.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) { recovered = true; hls.recoverMediaError(); return; }
-        fail(c, token, 'Stream unavailable', explain(d, c));
+        // Blocked by CORS (or the network)? Try once more through the proxy and remember that this channel needs it.
+        if (d.type === Hls.ErrorTypes.NETWORK_ERROR && !useProxy && proxyBase()) {
+          needsProxy.add(c.key); saveNeedsProxy();
+          toast('Retrying through the proxy…');
+          load(c, true); return;
+        }
+        fail(c, token, 'Stream unavailable', explain(d, c, useProxy));
       });
       hls.attachMedia(el.video);
-      hls.loadSource(c.url);
+      hls.loadSource(src);
     } else if (native || !isHls) {
-      el.video.src = c.url;
+      el.video.src = src;
       el.video.addEventListener('loadedmetadata', refreshTracks, { once: true });
       startPlayback();
     } else {
@@ -330,11 +357,13 @@
     });
   }
 
-  function explain(d, c) {
+  function explain(d, c, viaProxy) {
     const details = String(d.details || '');
     const code = d.response && d.response.code;
+    if (viaProxy && (!code || code >= 500)) return 'Even through the proxy the server did not answer' + (code ? ' (HTTP ' + code + ')' : '') + '. The stream is probably offline.';
     if (details.includes('manifestLoad') && (!code || code === 0)) {
-      return 'The server refused the request from a web page (no CORS permission), or it is offline.' + (c.needsHeaders ? ' This channel also needs special headers that only desktop players can send.' : '') + ' Try “Copy URL for VLC”.';
+      if (!proxyBase()) return 'The server refused the request from a web page (no CORS permission), or it is offline. Set up the free stream proxy (Settings → Stream proxy) to play channels like this, or use “Copy URL for VLC”.';
+      return 'The server refused the request, or it is offline. Try “Copy URL for VLC”.';
     }
     if (code === 403 || c.tags.some(t => /geo/i.test(t))) return 'Access was denied (HTTP ' + (code || 403) + '). The channel is probably geo-blocked for your region.';
     if (code) return 'The server answered HTTP ' + code + ' (' + details + ').';
@@ -389,7 +418,7 @@
   function prefetchNeighbours() {
     const i = view.indexOf(current); if (i < 0) return;
     for (const c of [view[i + 1], view[i - 1]]) {
-      if (!c || warmed.has(c.key) || blocked(c)) continue;
+      if (!c || warmed.has(c.key) || blocked(c) || needsProxy.has(c.key) || c.http || c.needsHeaders) continue;
       warmed.add(c.key);
       fetch(c.url, { mode: 'cors', cache: 'default' }).catch(() => {});
     }
@@ -525,6 +554,10 @@
         h += item('Copy stream URL', false, 'copy');
         h += item('Download .m3u for VLC', false, 'm3u');
       }
+      h += '<h4>Stream proxy</h4>';
+      h += proxyBase()
+        ? `<div class="info">On: <b>${esc(proxyBase())}</b><br>Blocked and http:// channels play through it.</div>` + item('Change proxy URL', false, 'proxy:set') + (prefs.proxy ? item('Turn proxy off', false, 'proxy:off') : '')
+        : '<div class="info">Off. Add your free Cloudflare Worker to play channels that say “no CORS permission” and http:// channels.</div>' + item('Set proxy URL', false, 'proxy:set');
     }
     el.menu.innerHTML = h;
   }
@@ -538,6 +571,7 @@
     else if (k === 'aspect') { setAspect(v); renderMenu(); }
     else if (k === 'copy') copyUrl();
     else if (k === 'm3u') downloadM3u();
+    else if (k === 'proxy') setProxy(v);
   });
 
   function cycle(kind) {
@@ -545,6 +579,23 @@
     if (kind === 'subs') { const s = subtitleTracks(); if (!s.length) return toast('No subtitles'); const i = s.findIndex(t => t.active); setSubs(i + 1 >= s.length ? -1 : i + 1); }
     if (kind === 'quality') { const q = qualityLevels(); if (q.length < 2) return toast('Single quality'); const i = hls.autoLevelEnabled ? -1 : hls.currentLevel; setQuality(i + 1 >= q.length ? -1 : i + 1); }
     if (kind === 'aspect') { const i = aspects.findIndex(a => a[0] === prefs.aspect); setAspect(aspects[(i + 1) % aspects.length][0]); }
+  }
+
+  function setProxy(action) {
+    if (action === 'off') prefs.proxy = '';
+    else {
+      const v = window.prompt('Paste your Cloudflare Worker URL (for example https://channelme-proxy.yourname.workers.dev)', prefs.proxy || DEFAULT_PROXY);
+      if (v == null) return;
+      const t = v.trim();
+      if (t && !/^https:\/\/[^\s]+$/i.test(t)) { toast('The proxy URL must start with https://'); return; }
+      prefs.proxy = t;
+    }
+    savePrefs();
+    // channels that failed only because of CORS / http deserve another try now
+    if (proxyBase()) { bad.clear(); saveBad(); }
+    toast(proxyBase() ? 'Proxy on' : 'Proxy off');
+    applyFilters(); renderMenu();
+    if (proxyBase()) fetch(proxyBase() + '/').then(r => r.ok ? null : Promise.reject()).catch(() => toast('Could not reach the proxy. Check the URL.'));
   }
 
   function copyUrl() {
