@@ -7,7 +7,7 @@
   const API = 'https://iptv-org.github.io/api/';
   const START_TIMEOUT_MS = 15000;     // give up on a stream that does not start in this time
   const ZAP_DEBOUNCE_MS = 220;        // wait while the user is holding ↑/↓ before loading
-  const NUM_ENTRY_MS = 1600;          // wait for more digits before jumping
+  const NUM_ENTRY_MS = 2000;          // wait for more digits before jumping
   const AUTO_SKIP_SECONDS = 4;        // countdown before skipping a dead stream while zapping
   // Your Cloudflare Worker proxy (see proxy/README.md). Set it here to use it on every device,
   // or paste it in the player under Settings → Stream proxy.
@@ -132,8 +132,10 @@
     for (const c of channels) c.search = (c.name + ' ' + c.chId + ' ' + c.categories.join(' ')).toLowerCase();
     buildFilterOptions();
     applyFilters();
+    // ?ch=123 opens channel 123 directly (shareable link); otherwise resume the last channel.
+    const chParam = +new URLSearchParams(location.search).get('ch');
     const lastKey = store.get('last', null);
-    const last = channels.find(c => c.key === lastKey);
+    const last = (chParam && channels[chParam - 1]) || channels.find(c => c.key === lastKey);
     if (last) { scrollToChannel(last); play(last, { auto: true }); }
     loadMetadata(); // enrich with country names and languages in the background
   }
