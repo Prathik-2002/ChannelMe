@@ -111,7 +111,8 @@
     });
   }
 
-  function blocked(c) { return (pageIsHttps && c.http && !proxyBase()) || bad.has(c.key); }
+  const geo = (c) => c.tags.some(t => /geo/i.test(t));
+  function blocked(c) { return (pageIsHttps && c.http && !proxyBase()) || bad.has(c.key) || geo(c); }
   function proxied(c) {
     let u = proxyBase() + '/?url=' + encodeURIComponent(c.url);
     if (c.referrer) u += '&ref=' + encodeURIComponent(c.referrer);
@@ -198,7 +199,8 @@
     );
     const total = channels.length;
     const http = pageIsHttps && !proxyBase() ? channels.filter(c => c.http).length : 0;
-    el.count.textContent = `${view.length.toLocaleString()} of ${total.toLocaleString()} channels` + (hide && http ? ` · ${http} http hidden` : '');
+    const geoN = channels.filter(geo).length;
+    el.count.textContent = `${view.length.toLocaleString()} of ${total.toLocaleString()} channels` + (hide && http ? ` · ${http} http hidden` : '') + (hide && geoN ? ` · ${geoN} geo-blocked hidden` : '');
     el.listEmpty.hidden = view.length > 0;
     el.listSpacer.style.height = view.length * rowH() + 'px';
     renderList(true);
