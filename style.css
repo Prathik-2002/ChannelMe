@@ -128,7 +128,7 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-bottom-w
 .icon-btn .fill { fill: currentColor; }
 #btnPlay .i-play, #btnPlay.paused .i-pause { display: none; }
 #btnPlay.paused .i-play { display: block; }
-#btnPlay svg path { fill: currentColor; }
+#btnPlay svg path { fill: currentColor; stroke: none; }
 #btnMute .i-muted, #btnMute.muted .i-vol { display: none; }
 #btnMute.muted .i-muted { display: block; }
 #btnFav.on svg { fill: #ffc94d; stroke: #ffc94d; }

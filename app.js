@@ -136,7 +136,7 @@
       c.search = (c.name + ' ' + c.chId + ' ' + c.categories.join(' ') + ' ' + countryName(c.country) + ' ' + langNames).toLowerCase();
     }
     buildFilterOptions();
-    renderList();
+    renderList(true);
     if (current) updateNowPlaying();
   }
 
@@ -145,14 +145,14 @@
 
   function buildFilterOptions() {
     const count = (fn) => { const m = new Map(); for (const c of channels) for (const v of fn(c)) m.set(v, (m.get(v) || 0) + 1); return m; };
-    const fill = (sel, map, label, allText) => {
+    const fill = (sel, map, label, allText, sortKey = label) => {
       const keep = sel.value;
-      const entries = [...map.entries()].map(([v, n]) => [v, label(v), n]).sort((a, b) => a[1].localeCompare(b[1]));
+      const entries = [...map.entries()].map(([v, n]) => [v, label(v), n, sortKey(v)]).sort((a, b) => a[3].localeCompare(b[3]));
       sel.innerHTML = `<option value="">${allText}</option>` + entries.map(([v, l, n]) => `<option value="${esc(v)}">${esc(l)} (${n})</option>`).join('');
       sel.value = keep;
     };
     fill(el.fCategory, count(c => c.categories), v => v, 'All categories');
-    fill(el.fCountry, count(c => c.country ? [c.country] : []), countryLabel, 'All countries');
+    fill(el.fCountry, count(c => c.country ? [c.country] : []), countryLabel, 'All countries', countryName);
     const langs = count(c => c.languages);
     if (langs.size) fill(el.fLanguage, langs, v => meta.languages.get(v) || v, 'All languages');
     else el.fLanguage.innerHTML = '<option value="">Languages loading…</option>';
@@ -506,7 +506,7 @@
     } else if (menuKind === 'settings') {
       const q = qualityLevels();
       h += '<h4>Quality</h4>';
-      if (q.length) {
+      if (q.length > 1) {
         const auto = hls.autoLevelEnabled;
         const cur = hls.currentLevel >= 0 ? q[hls.currentLevel] : null;
         h += item('Auto', auto, 'quality:-1', auto && cur ? cur.label.split(' ·')[0] : '');
@@ -703,6 +703,7 @@
   el.video.volume = prefs.volume; el.volume.value = prefs.volume; el.video.muted = prefs.muted; syncMute();
   if (prefs.aspect !== 'fit') el.player.classList.add('aspect-' + prefs.aspect);
   if (!document.pictureInPictureEnabled && !el.video.webkitSetPresentationMode) el.btnPip.hidden = true;
+  el.osdLogo.onerror = () => el.osdLogo.removeAttribute('src');
   syncPlayBtn();
   loadPlaylist();
 })();
