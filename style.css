@@ -161,6 +161,8 @@ kbd { background: var(--panel-2); border: 1px solid var(--line); border-bottom-w
   .app.show-list .sidebar { transform: none; }
   .only-mobile { display: grid; }
   .volume input { display: none; }
-  #btnLast, #btnSubs { display: none; }
+  #btnLast, #btnSubs, #btnPip { display: none; }
+  .icon-btn { width: 44px; height: 44px; }
+  #btnFull { background: #ffffff1f; }
   .osd { top: 60px; left: 12px; }
 }

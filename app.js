@@ -665,9 +665,21 @@
     updateNowPlaying(); if (tab === 'fav') applyFilters(); else renderList(true);
   }
   function toggleFull() {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else { const r = (el.player.requestFullscreen || el.player.webkitRequestFullscreen).call(el.player); if (r && r.catch) r.catch(() => {}); }
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fsEl) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+    const req = el.player.requestFullscreen || el.player.webkitRequestFullscreen;
+    if (req) {
+      const r = req.call(el.player);
+      // On phones, turn to landscape for a proper TV view.
+      const lock = () => { try { const p = screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); if (p && p.catch) p.catch(() => {}); } catch {} };
+      if (r && r.then) r.then(lock, () => {}); else lock();
+    } else if (el.video.webkitEnterFullscreen) {
+      el.video.webkitEnterFullscreen(); // iPhone Safari only allows the video itself to go full screen
+    } else toast('Full screen is not available in this browser');
   }
+  const syncFull = () => { const on = !!(document.fullscreenElement || document.webkitFullscreenElement); el.btnFull.classList.toggle('on', on); el.btnFull.title = on ? 'Exit full screen (F)' : 'Full screen (F)'; };
+  document.addEventListener('fullscreenchange', syncFull);
+  document.addEventListener('webkitfullscreenchange', syncFull);
   async function togglePip() {
     try {
       if (document.pictureInPictureElement) await document.exitPictureInPicture();
